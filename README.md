@@ -1,66 +1,53 @@
-# Cynth Music-Player
+This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
-# DISCLAIMER
-CYNTH is still in the developing stage
-this is  VERSION 1 ( V1)
+## Getting Started
 
+First, run the development server:
 
-# INSTALLATION GUIDE
+```bash
+npm run dev
+# or
+yarn dev
+# or
+pnpm dev
+# or
+bun dev
+```
 
-# Correct Directory
- extract Cynth and save it in Desktop
- 
-# install Dependencies in CMD
+Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
 
-# Step 1:  To install Git and Node LTS:
-run : winget install --id Git.Git -e --source winget && winget install --id OpenJS.NodeJS.LTS -e --source winget 
-OR 
-for Git : [https://git-scm.com/downloads](https://git-scm.com/downloads)
-for Node LTS: [https://nodejs.org](https://nodejs.org)
+You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
 
-# Step 2: install packages:
-  run : git clone <https://github.com/bainsrinjoy1608-boop/Cynth---Music-Player->
-cd cynth
-npm install 
+## Supabase setup
 
-(Note: run each line one by one)
+Create `cynth/.env.local` with your Supabase project URL and anon key:
 
-# Step 3: Set up and start jiosaavn-api
-run : git clone https://github.com/sumitkolhe/jiosaavn-api.git
-cd jiosaavn-api
-npm install
+```env
+NEXT_PUBLIC_SUPABASE_URL=your-supabase-project-url
+NEXT_PUBLIC_SUPABASE_ANON_KEY=your-supabase-anon-key
+```
 
-# Step 4: open a fresh powershell terminal
+Restart the development server after adding or changing these values.
 
-# run Frontend:
-1: change directory to Cynth/cynth
-for ex: cd onedrive/desktop/Cynth/cynth
+This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
 
-2: run: npm run dev -- -p 3001
+## Audius music catalog
 
-# Step 5: open another fresh powershell terminal
+Cynth uses iTunes for song search and 30-second previews, and the public Audius catalog for its discovery feed and optional full-track playback matching. Supabase remains responsible for Cynth user accounts. No Spotify account or Spotify credentials are required.
 
-# run Backend:
- change directory to jiosaavn-api
- for ex: onedrive/desktop/jiosaavn-api
- run: npm run dev
+The home feed displays Audius trending tracks. Search results come from the iTunes catalog; when a matching streamable Audius track is available, playback uses it, otherwise it falls back to the iTunes preview. Catalog availability varies by song and region.
 
- # Step 6: Go back to previous terminal
-  hover to Local:http://localhost:3001
-  press ctrl+ left click on the link 
+## Learn More
 
-  # Step 7: Enjoy!!!
+To learn more about Next.js, take a look at the following resources:
 
-# FEATURES
-1. AI mood recommender: 
-Explore Emotional, Relax, Sad, Happy, and Chill playlists.
-2. Mood tags:
-Every track displays its inferred mood.
-3. Queue
-play songs in loop insde the queue
-4. Cyron kinetic lyrics:
-5. Animated, full-line lyrics with directional transitions and 3D exits.
+- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
+- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
 
-NOTE:  run each line one by one
+You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
 
-THANK YOU FOR CHOOSING CYNTH MUSIC
+## Deploy on Vercel
+
+The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+
+Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
