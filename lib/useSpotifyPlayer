@@ -1,0 +1,189 @@
+'use client';
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+
+type SdkTrack = { id: string | null; uri: string; name: string };
+type SdkState = {
+  paused: boolean;
+  position: number;
+  duration: number;
+  track_window: { current_track: SdkTrack };
+};
+interface SdkPlayer {
+  connect(): Promise<boolean>;
+  disconnect(): void;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  addListener(event: string, cb: (payload: any) => void): boolean;
+  togglePlay(): Promise<void>;
+  nextTrack(): Promise<void>;
+  previousTrack(): Promise<void>;
+  seek(ms: number): Promise<void>;
+  setVolume(volume: number): Promise<void>;
+  activateElement(): Promise<void>;
+}
+
+declare global {
+  interface Window {
+    onSpotifyWebPlaybackSDKReady?: () => void;
+    Spotify?: {
+      Player: new (options: {
+        name: string;
+        volume?: number;
+        getOAuthToken: (cb: (token: string) => void) => void;
+      }) => SdkPlayer;
+    };
+  }
+}
+
+export type PlayerState = {
+  ready: boolean;
+  needsLogin: boolean;
+  error: string | null;
+  trackId: string | null;
+  paused: boolean;
+  positionMs: number;
+  durationMs: number; // Spotify's real length for the current song
+};
+
+const INITIAL: PlayerState = {
+  ready: false,
+  needsLogin: false,
+  error: null,
+  trackId: null,
+  paused: true,
+  positionMs: 0,
+  durationMs: 0,
+};
+
+async function fetchToken(): Promise<string> {
+  const res = await fetch('/api/auth/token', { cache: 'no-store' });
+  if (res.status === 401) throw new Error('not_logged_in');
+  if (!res.ok) throw new Error('Could not get a Spotify token');
+  return (await res.json()).accessToken as string;
+}
+
+/**
+ * Plays full songs through Spotify's own player in the browser.
+ * Because we play by Spotify track URI, the song, language and length always match the search result.
+ * Needs: the user logged in via /api/auth/login, a Spotify Premium account, and a browser with Widevine (Chrome/Edge).
+ */
+export function useSpotifyPlayer() {
+  const [state, setState] = useState<PlayerState>(INITIAL);
+  const playerRef = useRef<SdkPlayer | null>(null);
+  const deviceRef = useRef<string | null>(null);
+  const anchor = useRef({ pos: 0, at: 0, paused: true });
+
+  useEffect(() => {
+    let cancelled = false;
+    const patch = (p: Partial<PlayerState>) => {
+      if (!cancelled) setState((s) => ({ ...s, ...p }));
+    };
+
+    const create = () => {
+      if (cancelled || !window.Spotify) return;
+      const player = new window.Spotify.Player({
+        name: 'Cynth',
+        volume: 0.8,
+        getOAuthToken: (cb) => {
+          fetchToken()
+            .then(cb)
+            .catch(() => patch({ needsLogin: true }));
+        },
+      });
+
+      player.addListener('ready', ({ device_id }: { device_id: string }) => {
+        deviceRef.current = device_id;
+        patch({ ready: true, error: null });
+      });
+      player.addListener('not_ready', () => patch({ ready: false }));
+      player.addListener('player_state_changed', (s: SdkState | null) => {
+        if (!s) return;
+        anchor.current = { pos: s.position, at: Date.now(), paused: s.paused };
+        patch({
+          paused: s.paused,
+          positionMs: s.position,
+          durationMs: s.duration,
+          trackId: s.track_window.current_track.id,
+        });
+      });
+      player.addListener('authentication_error', () => patch({ needsLogin: true }));
+      player.addListener('account_error', () =>
+        patch({ error: 'Full-song playback needs a Spotify Premium account.' })
+      );
+      player.addListener('initialization_error', ({ message }: { message: string }) => patch({ error: message }));
+      player.addListener('playback_error', ({ message }: { message: string }) => patch({ error: message }));
+
+      player.connect();
+      playerRef.current = player;
+    };
+
+    fetchToken()
+      .then(() => {
+        if (cancelled) return;
+        if (window.Spotify) return create();
+        window.onSpotifyWebPlaybackSDKReady = create;
+        if (!document.getElementById('spotify-sdk')) {
+          const script = document.createElement('script');
+          script.id = 'spotify-sdk';
+          script.src = 'https://sdk.scdn.co/spotify-player.js';
+          script.async = true;
+          document.body.appendChild(script);
+        }
+      })
+      .catch((e: Error) => patch(e.message === 'not_logged_in' ? { needsLogin: true } : { error: e.message }));
+
+    // Keeps the progress bar moving between SDK updates.
+    const tick = setInterval(() => {
+      const a = anchor.current;
+      if (a.paused) return;
+      setState((s) => ({ ...s, positionMs: Math.min(s.durationMs || Infinity, a.pos + Date.now() - a.at) }));
+    }, 500);
+
+    return () => {
+      cancelled = true;
+      clearInterval(tick);
+      playerRef.current?.disconnect();
+      playerRef.current = null;
+      deviceRef.current = null;
+    };
+  }, []);
+
+  /** Play a list of Spotify URIs, starting at `index`. Next/previous then follow the list. */
+  const play = useCallback(async (uris: string[], index = 0) => {
+    const device = deviceRef.current;
+    if (!device) {
+      setState((s) => ({ ...s, error: 'The player is still starting. Try again in a moment.' }));
+      return;
+    }
+    try {
+      await playerRef.current?.activateElement(); // lets browsers start audio from a click
+      const token = await fetchToken();
+      const res = await fetch(`https://api.spotify.com/v1/me/player/play?device_id=${device}`, {
+        method: 'PUT',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ uris: uris.slice(0, 100), offset: { position: index } }),
+      });
+      if (!res.ok) {
+        const message =
+          res.status === 403
+            ? 'Spotify refused playback. This needs a Premium account.'
+            : res.status === 404
+              ? 'Spotify could not find the Cynth player. Reload the page and try again.'
+              : `Playback failed (${res.status})`;
+        setState((s) => ({ ...s, error: message }));
+      } else {
+        setState((s) => ({ ...s, error: null }));
+      }
+    } catch (e) {
+      setState((s) => ({ ...s, needsLogin: (e as Error).message === 'not_logged_in', error: (e as Error).message }));
+    }
+  }, []);
+
+  const toggle = useCallback(() => playerRef.current?.togglePlay(), []);
+  const next = useCallback(() => playerRef.current?.nextTrack(), []);
+  const previous = useCallback(() => playerRef.current?.previousTrack(), []);
+  const seek = useCallback((ms: number) => playerRef.current?.seek(ms), []);
+  const setVolume = useCallback((v: number) => playerRef.current?.setVolume(v), []);
+
+  return { ...state, play, toggle, next, previous, seek, setVolume };
+}

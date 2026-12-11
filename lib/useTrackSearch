@@ -1,0 +1,64 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+
+export type Track = {
+  id: string;
+  uri: string;
+  title: string;
+  artist: string;
+  album: string;
+  image: string | null;
+  durationMs: number;
+  explicit: boolean;
+  playable: boolean;
+};
+
+export type Artist = { id: string; uri: string; name: string; image: string | null };
+
+export const formatMs = (ms: number) => {
+  const total = Math.max(0, Math.round(ms / 1000));
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+};
+
+type Result = { tracks: Track[]; artists: Artist[]; topArtist: Artist | null };
+const EMPTY: Result = { tracks: [], artists: [], topArtist: null };
+
+/**
+ * Searches /api/music/search on every keystroke (after a short pause).
+ * Older requests are cancelled, and the previous results stay visible while the next ones load.
+ */
+export function useTrackSearch(query: string, delayMs = 200) {
+  const [result, setResult] = useState<Result>(EMPTY);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const q = query.trim();
+
+  useEffect(() => {
+    if (!q) return;
+
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      setLoading(true);
+      try {
+        const res = await fetch(`/api/music/search?q=${encodeURIComponent(q)}`, { signal: controller.signal });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || `Search failed (${res.status})`);
+        setResult({ tracks: data.tracks, artists: data.artists, topArtist: data.topArtist });
+        setError(null);
+      } catch (e) {
+        if ((e as Error).name !== 'AbortError') setError((e as Error).message);
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    }, delayMs);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [q, delayMs]);
+
+  return { ...(q ? result : EMPTY), loading: q ? loading : false, error: q ? error : null };
+}
